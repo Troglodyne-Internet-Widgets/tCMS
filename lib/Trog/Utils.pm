@@ -10,7 +10,6 @@ use UUID;
 use Plack::MIME;
 use Mojo::File;
 use File::LibMagic;
-use Ref::Util   qw{is_hashref};
 use URI::Escape ();
 
 =head1 Trog::Utils
@@ -138,14 +137,37 @@ my %extra_types = (
     '.docx' => 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
 );
 
+=head2 mime_type_from_name($name)
+
+The Content-Type that the extension of $name says, without a look at any file.
+%extra_types patches in the handful of types that the upstream finders do not
+know about.
+
+=over 4
+
+=item name - Str - a file name, a path, or the path of a URL
+
+=back
+
+Returns Str, the MIME type, or undef for an extension that is unknown, or no
+extension.
+
+    my $mime = Trog::Utils::mime_type_from_name( URI->new($url)->path );
+
+=cut
+
+sub mime_type_from_name ($name) {
+    my $ext = '.' . Mojo::File->new($name)->extname();
+    return Plack::MIME->mime_type($ext) || $extra_types{$ext};
+}
+
 =head2 mime_type($file)
 
 Figure out the Content-Type of a file.
 
-Tries the extension first, as that is cheap and right nearly all of the time.
-It falls back to libmagic, which sniffs the contents of the file, only when
-the extension tells nothing.  %extra_types patches in the handful of types
-that the upstream finders do not know about.
+Tries the extension first, with mime_type_from_name(), as that is cheap and
+right nearly all of the time.  It falls back to libmagic, which sniffs the
+contents of the file, only when the extension tells nothing.
 
 =over 4
 
@@ -153,28 +175,22 @@ that the upstream finders do not know about.
 
 =back
 
-Returns Str, the MIME type, or undef if even libmagic cannot say.
+Returns Str, the MIME type, or undef if even libmagic cannot say.  Dies, with
+the reason, when the extension tells nothing and the file cannot be read.
 
     my $mime = Trog::Utils::mime_type("www/assets/$newname");
 
 =cut
 
 sub mime_type ($file) {
+    my $mt = mime_type_from_name($file);
+    return $mt if $mt;
 
-    # Use libmagic and if that doesn't work try guessing based on extension.
-    my $mt;
-    my $mf  = Mojo::File->new($file);
-    my $ext = '.' . $mf->extname();
-    $mt = Plack::MIME->mime_type($ext) if $ext;
-    $mt ||= $extra_types{$ext} if exists $extra_types{$ext};
-    return $mt                 if $mt;
-
-    # If all else fails, time for libmagic
+    # libmagic reports a file that it cannot open as its type, so open it here for the reason.
+    open( my $fh, '<', $file ) or die "Cannot read $file to find its type: $!\n";
+    close($fh)                 or die "Cannot read $file to find its type: $!\n";
     state $magic = File::LibMagic->new;
-    my $maybe_ct = $magic->info_from_filename($file);
-    $mt = $maybe_ct->{mime_type} if ( is_hashref($maybe_ct) && $maybe_ct->{mime_type} );
-
-    return $mt;
+    return $magic->info_from_filename($file)->{mime_type} || undef;
 }
 
 1;

@@ -17,6 +17,7 @@ use JSON::MaybeXS();
 use JSON::Validator::Schema::Troglodyne();
 
 use Time::HiRes();
+use URI();
 use URI::Escape();
 use Trog::Themes();
 use Trog::Jobs();
@@ -1235,6 +1236,14 @@ my sub handle_upload ( $file, $uuid, $private = 0 ) {
     return $seen_files{$fname};
 }
 
+# Only an upload names a file, and an upload is in /assets; any other href is a
+# page here or a URL of another host.  The href of an upload is percent-encoded,
+# and the file has the decoded name.
+my sub content_type_of ($href) {
+    return Trog::Utils::mime_type( 'www/' . URI::Escape::uri_unescape($href) ) if CORE::index( $href, '/assets/' ) == 0;
+    return Trog::Utils::mime_type_from_name( URI->new($href)->path );
+}
+
 #XXX this level of post-processing seems gross, but may be unavoidable
 # Not actually a subprocess, kek
 
@@ -1246,13 +1255,19 @@ tags, removes the fields that only the form uses, and sets the content type
 fields from the files the post points at.  Changes $post.  A function, not a
 method.
 
+The type of a file in F<www/assets> comes from mime_type() of L<Trog::Utils>.
+Any other href, such as C</series> or the link of a microblog to another host,
+gets the type that its extension says, or none, and no file is read for it.
+
 =over 4
 
 =item post - HashRef - the post, after validate()
 
 =back
 
-Returns HashRef, the same $post.
+Returns HashRef, the same $post.  Dies when a file in F<www/assets> that the
+post points at cannot be read and its extension does not say its type, as for
+a file that is not there.
 
     $post = Trog::DataModule::process($post);
 
@@ -1309,10 +1324,10 @@ sub process ($post) {
     @{ $post->{tags} }    = List::Util::uniq( grep { $_ } @{ $post->{tags} } );
     @{ $post->{aliases} } = List::Util::uniq( grep { $_ } @{ $post->{aliases} } );
 
-    # Handle multimedia content types.  An href is percent-encoded, and the file has the decoded name.
-    $post->{content_type}       = Trog::Utils::mime_type( 'www/' . URI::Escape::uri_unescape( $post->{href} ) )       if $post->{href};
-    $post->{video_content_type} = Trog::Utils::mime_type( 'www/' . URI::Escape::uri_unescape( $post->{video_href} ) ) if $post->{video_href};
-    $post->{audio_content_type} = Trog::Utils::mime_type( 'www/' . URI::Escape::uri_unescape( $post->{audio_href} ) ) if $post->{audio_href};
+    # Handle multimedia content types.
+    $post->{content_type}       = content_type_of( $post->{href} )       if $post->{href};
+    $post->{video_content_type} = content_type_of( $post->{video_href} ) if $post->{video_href};
+    $post->{audio_content_type} = content_type_of( $post->{audio_href} ) if $post->{audio_href};
     $post->{content_type} ||= 'text/html';
 
     $post->{is_video}   = 1 if $post->{content_type} =~ m/^video\//;

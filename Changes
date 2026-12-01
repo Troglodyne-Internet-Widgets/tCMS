@@ -37,3 +37,9 @@ Revision history for tCMS
     - An upload gives a post the URLs of its file, preview, wallpaper and
       attachments percent-encoded, as a transcode does.  A file whose name
       has a space or a # was linked with the name as it is.
+    - Refuse to save a post that points at a file in www/assets that tCMS
+      cannot read, if the extension of the file does not give its type.
+      Before, the post was saved with the error text of libmagic as its
+      content type.  Any other href, such as /series or the link of a
+      microblog, gets the type of its extension, or none, and a page is a page
+      again.
