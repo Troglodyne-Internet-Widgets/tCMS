@@ -30,6 +30,11 @@ x_system_packages:
   ffmpeg:
     deb: ffmpeg
     test: ffmpeg -version
+  # make -f Installer.mk prereq-whisper makes the virtual environment of the
+  # helper of the transcribe job with the venv module of python3.
+  python3-venv:
+    deb: python3-venv
+    test: python3 -m venv --help
   # The update of Trog::Updates fetches and fast forwards with git.
   git:
     deb: git

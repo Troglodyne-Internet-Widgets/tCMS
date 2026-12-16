@@ -82,6 +82,14 @@ Admins can see the jobs at `/admin/jobs`. The page shows the state of each job, 
 
 To transcode the videos that were uploaded before the queue existed, run `perl bin/tcms-transcode-existing` from the root of the install. It queues one job for each video and it changes no file. Add `--dry-run` to see the list first.
 
+The worker can also write the captions of each new video. It uses the Whisper model that `transcribe.model` of the configuration names. It saves the captions as a transcript post. The page of the video shows that post as captions in the player and as text below it. You can edit the transcript post like any other post.
+
+To turn transcription on, install the `python3-venv` package. Then run this command from the root of the install, as the user that runs tCMS:
+
+    make -f Installer.mk prereq-whisper
+
+The command makes a python virtual environment in `data/whisper`, and downloads the model to `data/models`. If you change the model, run the command again. To transcribe the videos that have no transcript yet, run `perl bin/tcms-transcode-existing --transcribe`.
+
 The other jobs keep tCMS up to date. The settings page, `/config`, has a section named Versions. It shows the commit of tCMS, of tPSGI in the directory above it, and of the active theme when the theme is a git checkout. It also shows whether the upstream has a newer commit. tCMS and tPSGI come from their public repositories on GitHub. A theme comes from the first of its remotes that git can read over HTTPS without a password. The page checks again when the last check is more than ten minutes old, and the "Check now" button checks at once.
 
 If a checkout is behind and has no changes to tracked files, the Update button fast forwards it. The update refuses if the new commits need a system package, which `metamerge.yml` declares, or a perl module that this perl does not have, which `dzil listdeps --missing` reports. A person must install those. After an update of tCMS or the theme, the update sends HUP to tPSGI, so that its workers load the new code, and then it restarts the worker of the queue. After an update of tPSGI, it restarts the tPSGI service. The restarts use `sudo -n /usr/bin/systemctl restart`, which the tcms and tpsgi recipes of trog-provisioner allow for the user that runs tCMS. See `perldoc Trog::Updates` for the part that a request runs, and `perldoc Trog::Jobs::Updates` for the tasks.
