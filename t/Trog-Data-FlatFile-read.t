@@ -126,4 +126,19 @@ subtest 'the log works before log_init()' => sub {
     like( exception { Trog::Log::FATAL('the roof is on fire') }, qr/the[ ]roof[ ]is[ ]on[ ]fire/, "FATAL still dies" );
 };
 
+subtest 'ids that would name a file outside the datastore' => sub {
+    open( my $outside, '>', 'data/outside' ) or die $!;
+    print {$outside} 'not a post';
+    close($outside) or die $!;
+
+    @said = ();
+    my $posts = $model->read( { ids => [qw{../outside . ..}], raw => 1 } );
+    is( scalar(@$posts),   0,  'name no post' );
+    is( join( '', @said ), '', 'and no file outside it is read, or reading it would have warned' );
+
+    @said  = ();
+    $posts = $model->read( { ids => [qw{good no-such-post}], raw => 1 } );
+    is_deeply( [ map { $_->{id} } @$posts ], ['good'], 'while the ids of posts that are there find them' );
+};
+
 done_testing();

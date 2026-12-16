@@ -58,6 +58,19 @@ www/styles/reveal-white.css:
 	sed -i 's/Source Sans Pro,//g' $@.part
 	mv $@.part $@
 
+# The helper of the transcribe job, share/transcribe.py, runs in a virtual
+# environment of its own, with the versions of share/whisper-requirements.txt.
+# Then it downloads the model that transcribe.model of the configuration names,
+# so that the first job does not wait for it.  Run it again after a change of
+# the model.
+WHISPER_MODEL = $(shell perl -Ilib -MTrog::Config -e 'print Trog::Config::get()->param(q{transcribe.model}) || q{large-v3-turbo}' 2>/dev/null || echo large-v3-turbo)
+
+.PHONY: prereq-whisper
+prereq-whisper:
+	test -x data/whisper/bin/python || python3 -m venv data/whisper
+	data/whisper/bin/pip install --quiet --requirement share/whisper-requirements.txt
+	data/whisper/bin/python share/transcribe.py --fetch --models data/models --model "$(WHISPER_MODEL)"
+
 .PHONY: reset
 reset: reset-remove install
 

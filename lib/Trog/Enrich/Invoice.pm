@@ -13,7 +13,7 @@ use List::Util();
 The part of an invoice which has to be computed rather than merely fetched.
 
 Its payee and payor are ordinary relations, declared in invoice.json and
-resolved by Trog::Routes::HTML::enrich_post like any other type's.  The
+resolved by Trog::Routes::HTML::enrich_posts like any other type's.  The
 running total is not -- it is read out of the line items themselves.
 
 =head2 enrich($post, $query)
@@ -25,7 +25,7 @@ last line item: when that item has no price, it is C<$>, whatever the others
 say.  Only the
 whole units count: C<Price: $12.50> adds 12.
 
-Trog::Routes::HTML::enrich_post calls it, because invoice.json names it as the
+Trog::Routes::HTML::enrich_posts calls it, because invoice.json names it as the
 C<enrich> sub of the invoice type.
 
 =over 4

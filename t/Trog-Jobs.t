@@ -74,8 +74,9 @@ subtest 'an upload of a video is queued, and anything else is not' => sub {
     is( $survived->{href}, '/assets/down.down.mp4', 'a queue that is down does not lose the upload' );
     like( $warned[0], qr/(?-x:the queue is down)/, '...and it is a warning' );
 
-    my $replaced = Trog::DataModule::process( { id => 'vid2', visibility => 'public', av1_href => '/assets/old.av1.mp4', h264_href => '/assets/old.h264.mp4', file => upload( 'new.txt', "x\n" ) } );
+    my $replaced = Trog::DataModule::process( { id => 'vid2', visibility => 'public', av1_href => '/assets/old.av1.mp4', h264_href => '/assets/old.h264.mp4', transcript => 'old-transcript', file => upload( 'new.txt', "x\n" ) } );
     ok( !exists $replaced->{av1_href} && !exists $replaced->{h264_href}, 'a new file does not keep the transcodes of the old one' );
+    ok( !exists $replaced->{transcript},                                 '...nor its transcript' );
 };
 
 subtest 'an upload whose name has a space is stored percent-encoded' => sub {
@@ -156,7 +157,7 @@ subtest 'the video lists AV1 first, then H.264, then the original' => sub {
     like( $html, qr/avc1/, 'H.264 has its codecs' );
 
     my $before = $tx->render( 'video_sources.tx', { post => { href => '/assets/v.mov', content_type => 'video/quicktime' } } );
-    is( scalar( () = $before =~ /<source/g ), 1, 'until the job is done, only the original' );
+    is( scalar( () = $before =~ /<source/g ), 1, 'until the job is done, only the original' );    ## no critic (ProhibitRegexForSimpleSubstring) -- it counts the matches, which index() does not
 };
 
 subtest 'the existing videos are found, and no transcode is among them' => sub {

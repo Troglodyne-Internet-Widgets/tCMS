@@ -1,0 +1,8 @@
+# What share/transcribe.py needs, for the virtual environment in data/whisper.
+# make -f Installer.mk prereq-whisper installs it.  The versions are the ones
+# that it was made with: av 19.1.0 changed what decode_audio() of faster-whisper
+# passes it, so the helper decodes the audio with ffmpeg instead.
+faster-whisper==1.2.1
+ctranslate2==4.9.3
+av==19.1.0
+numpy==2.5.5

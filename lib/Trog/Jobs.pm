@@ -11,6 +11,7 @@ use Minion();
 use Path::Tiny();
 
 use Trog::Jobs::Transcode();
+use Trog::Jobs::Transcribe();
 use Trog::Jobs::Updates();
 use Trog::Utils();
 
@@ -25,9 +26,9 @@ This module is the queue, and the part of each task that a request, or a
 script such as F<bin/tcms-transcode-existing>, runs: it queues the jobs and
 reads them.  The tasks themselves run in the worker, and are in modules of
 their own under C<Trog::Jobs::>, so that it is clear which process a sub runs
-in.  They are C<transcode>, in L<Trog::Jobs::Transcode>, whose one argument is
-the C</assets/...> path of an uploaded video, and C<update_check> and
-C<update>, in L<Trog::Jobs::Updates>.
+in.  They are C<transcode>, in L<Trog::Jobs::Transcode>, and C<transcribe>, in
+L<Trog::Jobs::Transcribe>, whose one argument is the C</assets/...> path of an
+uploaded video, and C<update_check> and C<update>, in L<Trog::Jobs::Updates>.
 
 All the paths here are relative to the root of the tCMS install, like the paths
 of the rest of tCMS.
@@ -88,6 +89,7 @@ Returns Minion, $minion.
 
 sub register_tasks ($minion) {
     $minion->add_task( transcode    => \&Trog::Jobs::Transcode::transcode_task );
+    $minion->add_task( transcribe   => \&Trog::Jobs::Transcribe::transcribe_task );
     $minion->add_task( update_check => \&Trog::Jobs::Updates::check_task );
     $minion->add_task( update       => \&Trog::Jobs::Updates::update_task );
     return $minion;
@@ -112,6 +114,29 @@ Returns Int, the ID of the job.
 
 sub enqueue_transcode ($href) {
     return minion()->enqueue( transcode => [$href], { notes => { href => $href } } );
+}
+
+=head2 enqueue_transcribe($href) = ID
+
+Put a transcription of the video at C</assets/...> $href in the queue, if this
+install can transcribe, as installed() of L<Trog::Jobs::Transcribe> says.  Each
+post that holds that path gets a transcript when the job is done.
+
+=over 4
+
+=item href - Str - the C</assets/...> path of the video
+
+=back
+
+Returns Int, the ID of the job, or undef when this install cannot transcribe.
+
+    Trog::Jobs::enqueue_transcribe("/assets/$newname");
+
+=cut
+
+sub enqueue_transcribe ($href) {
+    return undef unless Trog::Jobs::Transcribe::installed();
+    return minion()->enqueue( transcribe => [$href], { notes => { href => $href } } );
 }
 
 =head2 list_jobs($limit) = ARRAYREF

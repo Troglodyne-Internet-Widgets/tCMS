@@ -58,37 +58,12 @@ subtest 'the commands' => sub {
     ok( ( grep { $_ eq 'libx264' } @h264 ) && ( grep { $_ eq 'aac' } @h264 ), 'the H.264 profile uses x264 and AAC' );
 };
 
-subtest 'signal_name' => sub {
-    is( Trog::Jobs::Transcode::signal_name(9),    'KILL', 'a signal that the system names gets its name' );
-    is( Trog::Jobs::Transcode::signal_name(9999), 9999,   'a number that the system does not name stays a number' );
-};
-
-subtest 'run_ffmpeg gives each way of failing a reason' => sub {
-    ok( Trog::Jobs::Transcode::run_ffmpeg( $^X, '-e', '1' ), 'a command that succeeds returns true' );
-
-    like( exception { Trog::Jobs::Transcode::run_ffmpeg('tcms-no-such-program') }, qr/(?-x:is not installed)/, 'a program that is not installed dies, and says so' );
-
-    my $failure = exception { Trog::Jobs::Transcode::run_ffmpeg( $^X, '-e', 'print STDERR "bad input\n"; exit 3' ) };
-    like( $failure, qr/(?-x:exited with status 3)/, 'a command that fails dies with its status' );
-    like( $failure, qr/(?-x:bad input)/,            '...and what it said' );
-
-    my $crash = exception { Trog::Jobs::Transcode::run_ffmpeg( $^X, '-e', 'print STDERR "frame 1\n"; kill SEGV => $$' ) };
-    like( $crash, qr/(?-x:killed by signal SEGV)/, 'a command that a signal kills dies, and names the signal' );
-    like( $crash, qr/(?-x:frame 1)/,               '...and what it said' );
-
-    no warnings "once";
-    local $Trog::Jobs::Transcode::ffmpeg_timeout = 1;
-    my $started = time;
-    like( exception { Trog::Jobs::Transcode::run_ffmpeg( $^X, '-e', 'sleep 30' ) }, qr/(?-x:more than 1 seconds)/, 'a command that runs too long dies, with the limit' );
-    ok( time - $started < 20, '...and is stopped at the limit' );
-};
-
 subtest 'a transcode writes new files beside the original' => sub {
     my $href = asset('good.mp4');
     my @ran;
-    my $jobs = Test::MockModule->new('Trog::Jobs::Transcode');
-    $jobs->redefine(
-        run_ffmpeg => sub (@cmd) {
+    my $tool = Test::MockModule->new('Trog::Jobs::Task');
+    $tool->redefine(
+        run_tool => sub ( $limit, @cmd ) {
             push @ran, [@cmd];
             Path::Tiny::path( $cmd[-1] )->spew_raw('transcoded');
             return 1;
@@ -112,9 +87,9 @@ subtest 'a transcode writes new files beside the original' => sub {
 
 subtest 'a failure keeps the original, leaves nothing, and says why' => sub {
     my $href = asset('bad.mp4');
-    my $jobs = Test::MockModule->new('Trog::Jobs::Transcode');
-    $jobs->redefine(
-        run_ffmpeg => sub (@cmd) {
+    my $tool = Test::MockModule->new('Trog::Jobs::Task');
+    $tool->redefine(
+        run_tool => sub ( $limit, @cmd ) {
             Path::Tiny::path( $cmd[-1] )->spew_raw('half');
             die "ffmpeg exited with status 1\nInvalid data found when processing input\n";
         }
@@ -134,7 +109,8 @@ subtest 'the task records the outcome in the job' => sub {
     my $jobs = Test::MockModule->new('Trog::Jobs::Transcode');
     my $saved;
     $jobs->redefine( update_posts => sub ( $h, $o ) { return $saved } );
-    $jobs->redefine( run_ffmpeg   => sub (@cmd) { Path::Tiny::path( $cmd[-1] )->spew_raw('ok'); return 1 } );
+    my $tool = Test::MockModule->new('Trog::Jobs::Task');
+    $tool->redefine( run_tool => sub ( $limit, @cmd ) { Path::Tiny::path( $cmd[-1] )->spew_raw('ok'); return '' } );
 
     my $minion = Trog::Jobs::register_tasks( Trog::Jobs::minion() );
     my $id     = Trog::Jobs::enqueue_transcode($href);
@@ -154,7 +130,7 @@ subtest 'the task records the outcome in the job' => sub {
     is( $minion->job($again)->info->{retries}, 1,          '...and counts the try' );
     $minion->job($again)->remove;
 
-    $jobs->redefine( run_ffmpeg => sub (@cmd) { die "ffmpeg exited with status 1\nno good\n" } );
+    $tool->redefine( run_tool => sub ( $limit, @cmd ) { die "ffmpeg exited with status 1\nno good\n" } );
     my $bad = Trog::Jobs::enqueue_transcode( asset('fail.mp4') );
     $minion->perform_jobs;
     my $failed = $minion->job($bad)->info;

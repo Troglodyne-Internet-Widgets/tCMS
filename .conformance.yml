@@ -25,7 +25,8 @@ checks:
       ProhibitUnusedDefinitions:
         allow_globals: '@TCMS::routes %TCMS::aliases'
         allow_subs: TCMS::generic_route Trog::DataSource::DirIndex::posts Trog::DataSource::DirIndex::order
-          Trog::DataSource::ProvisionedVirt::posts Trog::Enrich::Invoice::enrich Trog::Log::DBI::create_statement
+          Trog::DataSource::ProvisionedVirt::posts Trog::Enrich::Invoice::enrich Trog::Enrich::File::enrich
+          Trog::Enrich::Transcript::enrich Trog::Log::DBI::create_statement
           Trog::Log::DBI::log_message Trog::Log::Syslog::log_message Trog::Routes::HTML::series
           Trog::Routes::HTML::users
       ProhibitUnusedImports:

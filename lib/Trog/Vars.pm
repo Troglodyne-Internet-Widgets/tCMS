@@ -48,6 +48,7 @@ our %content_types = (
     css   => "text/css",
     rss   => "application/rss+xml",
     email => "multipart/related",
+    vtt   => "text/vtt",
 );
 
 our %byct = reverse %Trog::Vars::content_types;

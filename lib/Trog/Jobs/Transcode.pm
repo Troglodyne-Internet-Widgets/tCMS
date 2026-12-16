@@ -6,13 +6,9 @@ use 5.040;
 use re '/aasx';
 use warnings FATAL => 'all';
 
-use Config();
-use File::Which();
-use IPC::Run();
-use URI::Escape();
-
 use Trog::Config();
 use Trog::Jobs();
+use Trog::Jobs::Task();
 use Trog::Utils();
 
 =head1 DESCRIPTION
@@ -60,68 +56,6 @@ sub ffmpeg_command ( $in, $out, $profile ) {
     return ( 'ffmpeg', qw{-nostdin -hide_banner -loglevel error -n -protocol_whitelist file}, '-i', $in, @{ $Trog::Jobs::profiles{$profile}{args} }, '-f', 'mp4', $out );
 }
 
-=head2 run_ffmpeg(@command)
-
-Run the command and wait for it for at most C<$ffmpeg_timeout> seconds.  Kills
-it at the limit.  Dies with the reason if it fails, and the reason has the end
-of what ffmpeg said.  The reason gives the exit status, or the name of the
-signal that killed ffmpeg.
-
-=over 4
-
-=item @command - Str - the program and its arguments, as ffmpeg_command() gives them
-
-=back
-
-Returns Int, 1 when the command exits 0.
-
-Dies when the program is not installed, does not run, runs for too long, is
-killed by a signal, or exits with a status that is not 0.
-
-    run_ffmpeg( ffmpeg_command( $in, $part, $profile ) );
-
-=cut
-
-sub run_ffmpeg (@command) {
-    die "ffmpeg is not installed\n" unless File::Which::which( $command[0] );
-
-    my ( $in, $out, $err ) = ( '', '', '' );
-    my $ok = eval { IPC::Run::run( \@command, \$in, \$out, \$err, IPC::Run::timeout($ffmpeg_timeout) ); 1 };
-    my ( $why, $status ) = ( $@, $? );
-    return 1 if $ok && $status == 0;
-
-    $err = substr( $err, -500 ) if length $err > 500;
-    $err =~ s/\s+\z//;
-    $why =
-        index( $why, q{timeout} ) >= 0 ? "ffmpeg ran for more than $ffmpeg_timeout seconds and was stopped"
-      : $why                           ? "ffmpeg did not run: $why"
-      : $status & 127                  ? 'ffmpeg was killed by signal ' . signal_name( $status & 127 )
-      :                                  sprintf( 'ffmpeg exited with status %d', $status >> 8 );
-    die "$why\n$err\n";
-}
-
-=head2 signal_name($number) = STRING
-
-The name of the signal $number on this system, such as C<SEGV>, or the number
-itself if the system has no name for it.
-
-=over 4
-
-=item number - Int - the number of the signal
-
-=back
-
-Returns Str|Int, the name, or $number.
-
-    my $name = Trog::Jobs::Transcode::signal_name(9);
-
-=cut
-
-sub signal_name ($number) {
-    my @names = split ' ', $Config::Config{sig_name};
-    return $names[$number] // $number;
-}
-
 =head2 transcode($href) = HASHREF
 
 Make the files of outputs_for($href) from the original at $href.  The original
@@ -157,7 +91,7 @@ sub transcode ($href) {
         next if -e $final;
 
         my $part = "$final.part.$$";
-        my $ok   = eval { run_ffmpeg( ffmpeg_command( $in, $part, $profile ) ); 1 };
+        my $ok   = eval { Trog::Jobs::Task::run_tool( $ffmpeg_timeout, ffmpeg_command( $in, $part, $profile ) ); 1 };
         my $why  = $@;
         $ok &&= -s $part;
         $why ||= "ffmpeg made no $profile file\n";
@@ -173,16 +107,12 @@ sub transcode ($href) {
 
 =head2 update_posts($href, $outputs) = INTEGER
 
-Point each post whose C<href> names the file of $href at the files of
-$outputs, and save it as a new version.
+Point each post of the file of $href at the files of $outputs, and save it
+as a new version.  The posts are those that posts_of() of
+L<Trog::Jobs::Task> finds.
 
-$href is the name of the file, as C</assets/a b.mp4>, because transcode() reads
-the file by it, so it is not decoded.  A post matches when its C<href> decoded
-is that name, as C</assets/a%20b.mp4> is.  A post saved before uploads were
-encoded holds the name as it is, and matches too.
-
-The outputs are names of files too, so each post gets them percent-encoded,
-as C</assets/a%20b.av1.mp4>, whatever its own C<href> holds.
+The outputs are names of files, so each post gets them percent-encoded, as
+C</assets/a%20b.av1.mp4>, whatever its own C<href> holds.
 
 =over 4
 
@@ -203,7 +133,7 @@ sub update_posts ( $href, $outputs ) {
     my $data = Trog::Data->new( Trog::Config::get() );
 
     my $saved = 0;
-    foreach my $post ( grep { local ($_) = $_; my $stored = $_->{href} // ''; $stored eq $href || URI::Escape::uri_unescape($stored) eq $href } $data->get( limit => 0, acls => ['admin'] ) ) {
+    foreach my $post ( Trog::Jobs::Task::posts_of( $data, $href ) ) {
         foreach my $profile ( keys %Trog::Jobs::profiles ) {
             $post->{ $Trog::Jobs::profiles{$profile}{field} } = Trog::Utils::path_href( $outputs->{$profile} );
         }

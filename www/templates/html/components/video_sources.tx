@@ -5,3 +5,6 @@
     <source src="<: $post.h264_href :>" type='video/mp4; codecs="avc1.640028, mp4a.40.2"' />
 : }
 <source src="<: $post.href :>" type="<: $post.content_type :>" />
+: if ( $post.captions_href ) {
+<track kind="captions" src="<: $post.captions_href :>" label="Captions"<: if ( $post.transcript_language ) { :> srclang="<: $post.transcript_language :>"<: } :> />
+: }

@@ -1388,6 +1388,106 @@ subtest 'invoice' => sub {
     like( $body, qr{Due:[ ]<span[ ]class="unixtimestamp">\Q$due\E</span>}, 'due date counts from the latest edit, not the first save' );
 };
 
+subtest 'a relation finds its post past the first page of that type' => sub {
+
+    # A page of posts is 25.  These are all newer than the payee, so the payee
+    # is not among the 25 newest entities, and only a lookup by its UUID finds it.
+    foreach my $n ( 1 .. 25 ) {
+        local $main::NOW = time() + 100 + $n;
+        save_post(
+            "newer entity $n",
+            form            => 'entities.tx',
+            title           => "Spec Newer Entity $n",
+            data            => "Newer entity $n",
+            payment_method  => 'none',
+            payment_details => 'none',
+            visibility      => 'public',
+            tags            => ['specentities'],
+            to              => '/specentities',
+        ) or return;
+    }
+
+    my ( $code, $body, $err ) = render( anon( route => '/specinvoice' ), \&Trog::Routes::HTML::series );
+    is( $code, 200, 'the invoice series renders' ) or return diag($err);
+    like( $body, qr/Acme[ ]Payments[ ]LLC/, 'with the payee, which is older than 25 other entities' );
+    like( $body, qr/Wile[ ]E[ ]Coyote/,     'and the payor' );
+};
+
+subtest 'a video shows the captions and the transcript of its transcript post' => sub {
+    my $vtt        = "WEBVTT\n\n1\n00:00:01.000 --> 00:00:04.000\nSpec words of the video &amp; more.\n\n00:01:02.500 --> 00:01:05.000\n<v Speaker>The second cue.</v>\n";
+    my $transcript = save_post(
+        'transcript',
+        form       => 'transcript.tx',
+        title      => 'Spec Transcript',
+        vtt        => $vtt,
+        language   => 'en',
+        visibility => 'public',
+        to         => '/posts',
+    ) or return;
+    my $video = save_post(
+        'video',
+        form       => 'file.tx',
+        title      => 'Spec Video',
+        href       => '/assets/spec-video.mp4',
+        transcript => $transcript->{id},
+        visibility => 'public',
+        to         => '/posts',
+    ) or return;
+    is( $video->{transcript}, $transcript->{id}, 'the video names its transcript' );
+
+    my ( $code, $page, $err ) = render( anon( route => "/posts/$video->{id}", id => $video->{id} ), \&Trog::Routes::HTML::posts );
+    is( $code, 200, 'the page of the video renders' ) or return diag($err);
+    my $track = qq{<track kind="captions" src="/video/$video->{id}/captions.vtt" label="Captions" srclang="en"};
+    ok( index( $page, $track ) >= 0, 'the player has the captions of the transcript' ) or diag($page);
+    my $summary = index( $page, '<summary>Transcript</summary>' );
+    my $first   = index( $page, '>0:01</span> Spec words of the video &amp; more.' );
+    ok( $summary >= 0 && $first > $summary, 'and the transcript is below it, as text' );
+    like( $page, qr{1:02</span>[ ]The[ ]second[ ]cue[.]}, 'without the markup of a cue' );
+
+    my ( $vcode, $captions, $verr, $headers ) = render( anon( route => "/video/$video->{id}/captions.vtt", id => $video->{id} ), \&Trog::Routes::HTML::captions );
+    is( $vcode,    200,  'the captions are served' ) or return diag($verr);
+    is( $captions, $vtt, 'as the transcript holds them' );
+    my %h = @{ $headers // [] };
+    like( $h{'Content-Type'} // '', qr{\Atext/vtt}, 'as WebVTT, which a browser wants for a track' );
+
+    ( $vcode, $captions ) = render( anon( route => '/video/nonesuch/captions.vtt', id => 'nonesuch' ), \&Trog::Routes::HTML::captions );
+    is( $vcode, 404, 'an id that is no post has no captions' );
+    ( $vcode, $captions ) = render( anon( route => "/video/$transcript->{id}/captions.vtt", id => $transcript->{id} ), \&Trog::Routes::HTML::captions );
+    is( $vcode, 404, 'and a post that is not a video has none' );
+};
+
+subtest 'a reader who cannot see the transcript gets no captions' => sub {
+    my $transcript = save_post(
+        'private transcript',
+        form       => 'transcript.tx',
+        title      => 'Spec Private Transcript',
+        vtt        => "WEBVTT\n\n00:00:01.000 --> 00:00:02.000\nSpec private words.\n",
+        visibility => 'private',
+        to         => '/posts',
+    ) or return;
+    my $video = save_post(
+        'video with a private transcript',
+        form       => 'file.tx',
+        title      => 'Spec Video With A Private Transcript',
+        href       => '/assets/spec-video-2.mp4',
+        transcript => $transcript->{id},
+        visibility => 'public',
+        to         => '/posts',
+    ) or return;
+
+    my ( $code, $page ) = render( anon( route => "/posts/$video->{id}", id => $video->{id} ), \&Trog::Routes::HTML::posts );
+    is( $code, 200, 'a visitor gets the page of the video' );
+    unlike( $page, qr/<track|Spec[ ]private[ ]words/, 'with no captions and no transcript' );
+    ( $code, $page ) = render( anon( route => "/video/$video->{id}/captions.vtt", id => $video->{id} ), \&Trog::Routes::HTML::captions );
+    is( $code, 404, 'and the captions are not there for the visitor' );
+
+    ( $code, $page ) = render( admin( route => "/secure/video/$video->{id}/captions.vtt", id => $video->{id} ), \&Trog::Routes::HTML::captions );
+    is( $code, 200, 'an admin gets them' );
+    like( $page, qr/Spec[ ]private[ ]words/, 'with the words' );
+    ( $code, $page ) = render( admin( route => "/posts/$video->{id}", id => $video->{id} ), \&Trog::Routes::HTML::posts );
+    like( $page, qr{src="/secure/video/\Q$video->{id}\E/captions[.]vtt"}, 'and the page of an admin links the captions under /secure' );
+};
+
 subtest 'a private post is not served to a visitor who asks for it by id' => sub {
     my $secret = save_post(
         'private post',

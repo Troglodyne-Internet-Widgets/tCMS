@@ -226,6 +226,18 @@ our %routes = (
         noindex  => 1,
         nocache  => 1,
     },
+    '/video/{id}/captions.vtt' => {
+        method   => 'GET',
+        callback => \&Trog::Routes::HTML::captions,
+        nomap    => 1,
+        nocache  => 1,
+    },
+    '/secure/video/{id}/captions.vtt' => {
+        method   => 'GET',
+        callback => \&Trog::Routes::HTML::captions,
+        secure   => 1,
+        nomap    => 1,
+    },
     '/guest/screenshot/{hypervisor}/{guest}' => {
         method   => 'GET',
         auth     => 1,
@@ -1111,9 +1123,15 @@ sub config ( $query = {} ) {
 # The settings which are a choice among what this instance actually has
 # installed rather than free text.  default.cfg can say a key exists, but not
 # that it has to be one of the themes on disk, so that part lives here.
+my sub share_list ($file) {
+    return [ grep { $_ ne '' } Path::Tiny::path("share/$file")->lines_utf8( { chomp => 1 } ) ];
+}
+
 my %config_choices = (
-    'general.theme'      => sub { return [ '', @{ get_themes() || [] } ] },
-    'general.data_model' => sub {
+    'general.theme'       => sub { return [ '', @{ get_themes() || [] } ] },
+    'transcribe.model'    => sub { return share_list('whisper-models.txt') },
+    'transcribe.language' => sub { return [ '', @{ share_list('whisper-languages.txt') } ] },
+    'general.data_model'  => sub {
         foreach my $incdir (@INC) {
             my $dir = "$incdir/Trog/Data";
             next unless -d $dir;
@@ -1122,6 +1140,10 @@ my %config_choices = (
         die "Could not find tCMS data modules!  Is tCMS in \@INC?";
     },
 );
+
+# What a menu of %config_choices calls its empty value, where 'default' is not
+# what the empty value does.
+my %config_empty_label = ( 'transcribe.language' => 'autodetect' );
 
 my sub config_title ($name) {
     $name =~ s/[_-]/ /g;
@@ -1177,7 +1199,7 @@ sub config_sections {
                     map {
                         {
                             value    => $_,
-                            label    => $_           ? $_ : 'default',
+                            label    => $_           ? $_ : ( $config_empty_label{ $field->{name} } // 'default' ),
                             selected => $_ eq $value ? 1  : 0,
                         }
                     } @{ $choices->() }
@@ -1739,7 +1761,7 @@ restarts the workers, so that they load the new routes.
 
 =over 4
 
-=item qq - HashRef - the request.  It reads C<user> and C<user_acls>, to see
+=item C<$qq> - HashRef - the request.  It reads C<user> and C<user_acls>, to see
 whether the user is an admin, C<tpsgi>, C<to>, the path to go back to, under
 /secure, and C<input>, the fields of the post.  C<< input->{tags} >> and
 C<< input->{attachments} >> can each be a Str or an ArrayRef.
@@ -1919,7 +1941,7 @@ sub post_delete ($query) {
 # Anything a type needs computed rather than merely fetched.  The sub is named
 # in the sidecar, so validate it the same way a post's own callback field is --
 # a sidecar naming an arbitrary sub is a privilege question, not a typo.
-my sub enrich_callback ( $post, $query ) {    ## no critic (ProhibitSingleUseLexicalSubs) -- 33 lines, which would overcomplicate enrich_post()
+my sub enrich_callback ( $post, $query ) {    ## no critic (ProhibitSingleUseLexicalSubs) -- 33 lines, which would overcomplicate enrich_posts()
     my $meta = Trog::DataModule::type_meta_for( $post->{form} );
     my $sub  = $meta->{'x-tcms-post-type'}{enrich};
     return if !$sub || ref $sub;
@@ -1949,64 +1971,105 @@ my sub enrich_callback ( $post, $query ) {    ## no critic (ProhibitSingleUseLex
     return;
 }
 
-=head2 enrich_post($post, $query, $cache)
+# A reader who is logged in follows a post through /secure.
+my sub secure_hrefs ( $query, @posts ) {
+    return @posts unless $query->{user};
+    return map {
+        my $subj = $_;
+        $subj->{local_href} = "/secure$_->{local_href}";
+        $subj
+    } @posts;
+}
 
-Resolve a post type's declared relations onto the post, and run its enrich sub
-if it has one.
+# The posts that relations name, every one of them that the reader may see.  A
+# relation is not a page of results, so no limit or offset applies to it.
+my sub related_posts ( $query, %request ) {
+    state $data;
+    $data //= Trog::Data->new( Trog::Config::get() );
+    return secure_hrefs( $query, $data->get( %request, limit => 0, acls => $query->{user_acls} ) );
+}
+
+=head2 enrich_posts($posts, $query)
+
+Resolve the declared relations of each post in $posts onto it, and run the
+enrich sub of its type if it has one.
 
 A type says what it depends on in its sidecar rather than in code here -- see
 Trog::DataModule::relations_for.  An entry naming a 'from' field resolves the
-UUID in that field into the post it refers to; one without gets every post of
+UUID in that field into the post it refers to, if that post is of the type the
+entry names and the reader may see it.  An entry without one gets every post of
 the target type, which is what an editor picker or a "show me all of these"
 display wants.
 
-$cache is a per-request memo of the per-type lookups.  Without it a page of
-invoices re-scans every entities post once per invoice.
+The lookups are shared by the whole list: one query for every UUID that the
+posts name, and one for each type that an entry wants all of.  So a page of 25
+invoices costs the same two queries as one invoice.
 
-    foreach my $post (@posts) { enrich_post( $post, $query, \%relation_cache ) }
+    enrich_posts( \@posts, $query );
 
 =over 4
 
-=item post - HashRef - the post to change.  A post that is not a HashRef, or
-has no C<form>, stays as it is.
+=item posts - ArrayRef - the posts to change.  A post that is not a HashRef,
+or has no C<form>, stays as it is.
 
 =item query - HashRef - the request.  It reads C<user_acls>, the ACLs to fetch
-the related posts with.  The enrich sub gets it too.
-
-=item cache - HashRef - the memo, by the template of each type.  It defaults to
-a new HashRef.
+the related posts with, and C<user>.  The enrich sub gets it too.
 
 =back
 
-Returns nothing.  It changes $post in place.
+Returns nothing.  It changes the posts in place.
 
 =cut
 
-sub enrich_post ( $post, $query, $cache = {} ) {
-    return unless Ref::Util::is_hashref($post) && $post->{form};
+sub enrich_posts ( $posts, $query ) {
+    my @posts;
+    foreach my $post (@$posts) {
+        push( @posts, $post ) if Ref::Util::is_hashref($post) && $post->{form};
+    }
 
-    my $relations = Trog::DataModule::relations_for( $post->{form} );
-    foreach my $as ( keys(%$relations) ) {
-        my $relation = $relations->{$as};
-        next unless Ref::Util::is_hashref($relation);
+    # What each post asks for, gathered first, so that each kind of lookup is
+    # one query for the whole list.
+    my ( @wanted, %ids, %types );
+    foreach my $post (@posts) {
+        my $relations = Trog::DataModule::relations_for( $post->{form} );
+        foreach my $as ( keys(%$relations) ) {
+            my $relation = $relations->{$as};
+            next unless Ref::Util::is_hashref($relation);
 
-        my ($target) = ( $relation->{form} // '' ) =~ m/^([\w-]+\.tx)$/;
-        next unless $target;
+            my ($target) = ( $relation->{form} // '' ) =~ m/^([\w-]+\.tx)$/;
+            next unless $target;
 
-        $cache->{$target} //= [ post_helper( { form => $target }, [], $query->{user_acls} ) ];
+            # No 'from' means the relation is the whole set rather than one of them.
+            my $from = $relation->{from};
+            push( @wanted, [ $post, $as, $target, $from ] );
+            if ( !$from ) {
+                $types{$target} = 1;
+                next;
+            }
+            my $id = $post->{$from};
+            $ids{$id} = 1 if defined $id && !ref $id && $id ne '';
+        }
+    }
 
-        # No 'from' means the relation is the whole set rather than one of them.
-        my $from = $relation->{from};
+    my %by_id   = map { $_->{id} => $_ } ( %ids ? related_posts( $query, ids => [ sort keys %ids ] ) : () );
+    my %of_type = map { $_       => [ related_posts( $query, form => $_ ) ] } sort keys %types;
+
+    foreach my $want (@wanted) {
+        my ( $post, $as, $target, $from ) = @$want;
         if ( !$from ) {
-            $post->{$as} = $cache->{$target};
+            $post->{$as} = $of_type{$target};
             next;
         }
 
-        my $wanted = $post->{$from};
-        $post->{$as} = defined $wanted ? List::Util::first { $_->{id} eq $wanted } @{ $cache->{$target} } : undef;
+        # A UUID of a post of another type resolves to nothing, as it did when
+        # the lookup was among the posts of the target type only.
+        my $found = $by_id{ $post->{$from} // '' };
+        $post->{$as} = $found && ( $found->{form} // '' ) eq $target ? $found : undef;
     }
 
-    enrich_callback( $post, $query );
+    foreach my $post (@posts) {
+        enrich_callback( $post, $query );
+    }
     return;
 }
 
@@ -2073,7 +2136,7 @@ sub series ($query) {
             # post gets overwritten.
             my $stand_in = { %{ $posts[0] }, form => $posts[0]{child_form} };
 
-            enrich_post( $stand_in, { %$query, user_acls => [ viewer_acls($query) ] } );
+            enrich_posts( [$stand_in], { %$query, user_acls => [ viewer_acls($query) ] } );
             @{ $posts[0] }{ keys(%$relations) } = @{$stand_in}{ keys(%$relations) };
         }
     }
@@ -2511,10 +2574,8 @@ sub posts ( $query, $direct = 0 ) {
 
     $query->{author} = $query->{primary_post}{user} // $posts[0]{user};
 
-    # Resolve each post's declared relations.  One cache for the whole page, so
-    # 25 invoices don't mean 25 scans of every entities post.
-    my %relation_cache;
-    foreach my $post (@posts) { enrich_post( $post, $query, \%relation_cache ) }
+    # Resolve each post's declared relations, with one lookup for the whole page.
+    enrich_posts( \@posts, $query );
 
     #XXX the only reason this is needed is due to direct=1
     # Last thing before the data becomes a page: anything a type marks private
@@ -2997,12 +3058,7 @@ sub post_helper ( $query, $tags, $acls ) {
         version      => $query->{version},
         form         => $query->{form},
     );
-    return map {
-        my $subj = $_;
-        $subj->{local_href} = "/secure$_->{local_href}";
-        $subj
-    } @d if $query->{user};
-    return @d;
+    return secure_hrefs( $query, @d );
 }
 
 =head2 sitemap($query)
@@ -3692,6 +3748,49 @@ when the guest has no log, or the response of a request that is not from an
 admin.
 
 =cut
+
+=head2 captions($query)
+
+The route C</video/{id}/captions.vtt>, and its C</secure> copy: the WebVTT
+captions of the video post $id, from the transcript post that it names.  The
+reader gets them only if the reader can see both posts.  An unlisted post
+counts as seen, as on the page of a post, because its link is the way to it.
+
+=over 4
+
+=item query - HashRef - the request.  It reads C<id> in C<input>, and
+C<user_acls>.
+
+=back
+
+Returns ArrayRef, a PSGI response: the captions as C<text/vtt> with status
+200, or 404 when the video, its transcript or its captions are not there for
+this reader.
+
+=cut
+
+sub captions ($query) {
+    state $data;
+    $data //= Trog::Data->new( Trog::Config::get() );
+
+    my $id = $query->{input}{id} // '';
+    return $query->{tpsgi}->notfound($query) unless $id =~ m/\A[[:xdigit:]-]+\z/;
+
+    my @acls = viewer_acls( $query, 1 );
+    my ($video) = $data->get( id => $id, limit => 0, acls => \@acls );
+    return $query->{tpsgi}->notfound($query) unless $video && ( $video->{form} // '' ) eq 'file.tx';
+
+    enrich_posts( [$video], { %$query, user_acls => \@acls } );
+    my $vtt = ref $video->{transcript_post} eq 'HASH' ? $video->{transcript_post}{vtt} : undef;
+    return $query->{tpsgi}->notfound($query) if !defined $vtt || $vtt eq '';
+
+    return Trog::Renderer->render(
+        template    => 'captions.tx',
+        contenttype => 'text/vtt',
+        code        => 200,
+        data        => { %$query, body => $vtt },
+    );
+}
 
 sub guest_reprovision_log ($query) {
     if ( my $denied = check_user_is_admin($query) ) { return $denied }

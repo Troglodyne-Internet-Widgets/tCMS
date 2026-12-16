@@ -1,7 +1,7 @@
 #!/usr/bin/env perl
 
 # PODNAME: tcms-transcode-existing
-# ABSTRACT: Queue a transcode job for each video that tCMS already holds
+# ABSTRACT: Queue a transcode job, or a transcription, for each video that tCMS already holds
 
 use 5.040;
 use re '/aasx';
@@ -11,15 +11,20 @@ use FindBin::libs;
 
 use Getopt::Long qw{GetOptions};
 
+use Trog::Config();
+use Trog::Data();
 use Trog::Jobs();
+use Trog::Jobs::Task();
+use Trog::Jobs::Transcribe();
 
 =head1 SYNOPSIS
 
-Put a transcode job in the queue for each video that tCMS already holds.
+Put a transcode job in the queue for each video that tCMS already holds, or a
+transcription for each video that has no transcript.
 
 =head2 USAGE
 
-    bin/tcms-transcode-existing [--dry-run]
+    bin/tcms-transcode-existing [--dry-run] [--transcribe]
 
 Run it from the root of the tCMS install.  It looks at each file in
 F<www/assets> and F<www/assets/private> and queues a job for each video.  A
@@ -29,14 +34,27 @@ It changes no file.  The worker, C<bin/tcms-jobs minion worker>, makes the
 new files beside the originals.  When it is done with a video, it saves a new
 version of each post of that video, so that the post lists the new files.
 
-    --dry-run   Say which videos would get a job, and queue nothing.
+    --dry-run      Say which videos would get a job, and queue nothing.
+    --transcribe   Queue a transcription instead, for each video that a post
+                   holds with no transcript.  It needs the helper that
+                   make -f Installer.mk prereq-whisper installs.
 
 =cut
 
-GetOptions( 'dry-run' => \my $dry ) or die "Usage: $0 [--dry-run]\n";
+GetOptions( 'dry-run' => \my $dry, 'transcribe' => \my $transcribe ) or die "Usage: $0 [--dry-run] [--transcribe]\n";
+die "This install cannot transcribe.  Run make -f Installer.mk prereq-whisper first.\n" if $transcribe && !Trog::Jobs::Transcribe::installed();
+
+my $data = $transcribe ? Trog::Data->new( Trog::Config::get() ) : undef;
 
 my $queued = 0;
 foreach my $href ( Trog::Jobs::video_assets() ) {
+    if ($transcribe) {
+        next unless grep { !$_->{transcript} } Trog::Jobs::Task::posts_of( $data, $href );
+        say $dry ? "Would queue the transcription of $href" : sprintf( 'Queued job %s for the transcription of %s', Trog::Jobs::enqueue_transcribe($href), $href );
+        $queued++;
+        next;
+    }
+
     my $outputs = Trog::Jobs::outputs_for($href);
     my $missing;
     for my $output ( values %$outputs ) {

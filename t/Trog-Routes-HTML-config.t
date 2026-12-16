@@ -36,9 +36,14 @@ Path::Tiny->new('share/default.cfg')->spew_utf8(<<'CFG');
     theme=
     title=Stock
     hostname=stock.test.test
+[transcribe]
+    model=large-v3-turbo
+    language=
 [security]
     allow_embeds_from=vimeo.com *.vimeo.com youtube.com *.youtube.com www.youtube-nocookie.com
 CFG
+Path::Tiny->new('share/whisper-models.txt')->spew_utf8("small\nlarge-v3-turbo\n");
+Path::Tiny->new('share/whisper-languages.txt')->spew_utf8("de\nen\n\n");
 
 # What this instance is actually running with, which is not what ships -- and
 # one setting it deliberately cleared.
@@ -58,8 +63,8 @@ foreach my $section (@$sections) {
 }
 
 subtest 'the form is the shape of the defaults' => sub {
-    is_deeply( [ map { $_->{section} } @$sections ], [qw{general security}],    'a details block per section, in file order' );
-    is_deeply( [ map { $_->{title} } @$sections ],   [ 'General', 'Security' ], 'each with a legible summary' );
+    is_deeply( [ map { $_->{section} } @$sections ], [qw{general transcribe security}], 'a details block per section, in file order' );
+    is_deeply( [ map { $_->{title} } @$sections ],   [qw{General Transcribe Security}], 'each with a legible summary' );
 
     is_deeply(
         [ map { $_->{name} } @{ $sections->[0]{fields} } ],
@@ -92,6 +97,18 @@ subtest 'the settings which are a choice are menus' => sub {
     ok( !$field{'general.title'}{options},                 'while a free text setting is not' );
     ok( $field{'security.allow_embeds_from'}{multiline},   'a long value gets a textarea' );
     ok( !$field{'general.hostname'}{multiline},            '...and a short one does not' );
+};
+
+subtest 'the transcription settings are menus of what Whisper knows' => sub {
+    my $models = $field{'transcribe.model'}{options};
+    is_deeply( [ map { $_->{value} } @$models ],    [qw{small large-v3-turbo}], 'the model menu is the list in share, with no empty value' );
+    is_deeply( [ map { $_->{selected} } @$models ], [ 0, 1 ],                   'and the default model is selected' );
+
+    my $languages = $field{'transcribe.language'}{options};
+    is_deeply( [ map { $_->{value} } @$languages ], [ '', qw{de en} ], 'the language menu is the list in share, after an empty value, and without its blank lines' );
+    is( $languages->[0]{label},    'autodetect', 'the empty language says what it does' );
+    is( $languages->[0]{selected}, 1,            'and it is what ships' );
+    is( $languages->[1]{label},    'de',         'a language is its code' );
 };
 
 subtest 'saving only writes what the defaults describe' => sub {
