@@ -1239,7 +1239,8 @@ my sub handle_upload ( $file, $uuid, $private = 0 ) {
     # has made the files that a browser plays better.  A queue that is down must
     # not lose an upload, so a failure to enqueue is a warning.
     if ( ( Trog::Utils::mime_type("www/assets/$newname") // '' ) =~ m{\Avideo/} ) {
-        eval { Trog::Jobs::enqueue_transcode("/assets/$newname"); 1 } or WARN("Could not queue the transcode of /assets/$newname: $@");
+        eval { Trog::Jobs::enqueue_transcode("/assets/$newname");  1 } or WARN("Could not queue the transcode of /assets/$newname: $@");
+        eval { Trog::Jobs::enqueue_transcribe("/assets/$newname"); 1 } or WARN("Could not queue the transcription of /assets/$newname: $@");
     }
     return $seen_files{$fname};
 }

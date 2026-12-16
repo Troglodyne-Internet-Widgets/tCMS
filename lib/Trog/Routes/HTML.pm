@@ -1123,9 +1123,15 @@ sub config ( $query = {} ) {
 # The settings which are a choice among what this instance actually has
 # installed rather than free text.  default.cfg can say a key exists, but not
 # that it has to be one of the themes on disk, so that part lives here.
+my sub share_list ($file) {
+    return [ grep { $_ ne '' } Path::Tiny::path("share/$file")->lines_utf8( { chomp => 1 } ) ];
+}
+
 my %config_choices = (
-    'general.theme'      => sub { return [ '', @{ get_themes() || [] } ] },
-    'general.data_model' => sub {
+    'general.theme'       => sub { return [ '', @{ get_themes() || [] } ] },
+    'transcribe.model'    => sub { return share_list('whisper-models.txt') },
+    'transcribe.language' => sub { return [ '', @{ share_list('whisper-languages.txt') } ] },
+    'general.data_model'  => sub {
         foreach my $incdir (@INC) {
             my $dir = "$incdir/Trog/Data";
             next unless -d $dir;
@@ -1134,6 +1140,10 @@ my %config_choices = (
         die "Could not find tCMS data modules!  Is tCMS in \@INC?";
     },
 );
+
+# What a menu of %config_choices calls its empty value, where 'default' is not
+# what the empty value does.
+my %config_empty_label = ( 'transcribe.language' => 'autodetect' );
 
 my sub config_title ($name) {
     $name =~ s/[_-]/ /g;
@@ -1189,7 +1199,7 @@ sub config_sections {
                     map {
                         {
                             value    => $_,
-                            label    => $_           ? $_ : 'default',
+                            label    => $_           ? $_ : ( $config_empty_label{ $field->{name} } // 'default' ),
                             selected => $_ eq $value ? 1  : 0,
                         }
                     } @{ $choices->() }
