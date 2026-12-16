@@ -1292,8 +1292,9 @@ sub process ($post) {
     # If the post is private, make sure it's associated assets are too.
     my $is_private_post = $post->{visibility} eq 'private';
 
-    # A new file is a new video: the transcoded files of the old one are not its.
-    delete @{$post}{qw{av1_href h264_href}} if $post->{file};
+    # A new file is a new video: the transcoded files and the transcript of the
+    # old one are not its.
+    delete @{$post}{qw{av1_href h264_href transcript}} if $post->{file};
 
     $post->{href}      = handle_upload( $post->{file},           $post->{id}, $is_private_post ) if $post->{file};
     $post->{preview}   = handle_upload( $post->{preview_file},   $post->{id}, $is_private_post ) if $post->{preview_file};

@@ -226,6 +226,18 @@ our %routes = (
         noindex  => 1,
         nocache  => 1,
     },
+    '/video/{id}/captions.vtt' => {
+        method   => 'GET',
+        callback => \&Trog::Routes::HTML::captions,
+        nomap    => 1,
+        nocache  => 1,
+    },
+    '/secure/video/{id}/captions.vtt' => {
+        method   => 'GET',
+        callback => \&Trog::Routes::HTML::captions,
+        secure   => 1,
+        nomap    => 1,
+    },
     '/guest/screenshot/{hypervisor}/{guest}' => {
         method   => 'GET',
         auth     => 1,
@@ -3726,6 +3738,49 @@ when the guest has no log, or the response of a request that is not from an
 admin.
 
 =cut
+
+=head2 captions($query)
+
+The route C</video/{id}/captions.vtt>, and its C</secure> copy: the WebVTT
+captions of the video post $id, from the transcript post that it names.  The
+reader gets them only if the reader can see both posts.  An unlisted post
+counts as seen, as on the page of a post, because its link is the way to it.
+
+=over 4
+
+=item query - HashRef - the request.  It reads C<id> in C<input>, and
+C<user_acls>.
+
+=back
+
+Returns ArrayRef, a PSGI response: the captions as C<text/vtt> with status
+200, or 404 when the video, its transcript or its captions are not there for
+this reader.
+
+=cut
+
+sub captions ($query) {
+    state $data;
+    $data //= Trog::Data->new( Trog::Config::get() );
+
+    my $id = $query->{input}{id} // '';
+    return $query->{tpsgi}->notfound($query) unless $id =~ m/\A[[:xdigit:]-]+\z/;
+
+    my @acls = viewer_acls( $query, 1 );
+    my ($video) = $data->get( id => $id, limit => 0, acls => \@acls );
+    return $query->{tpsgi}->notfound($query) unless $video && ( $video->{form} // '' ) eq 'file.tx';
+
+    enrich_posts( [$video], { %$query, user_acls => \@acls } );
+    my $vtt = ref $video->{transcript_post} eq 'HASH' ? $video->{transcript_post}{vtt} : undef;
+    return $query->{tpsgi}->notfound($query) if !defined $vtt || $vtt eq '';
+
+    return Trog::Renderer->render(
+        template    => 'captions.tx',
+        contenttype => 'text/vtt',
+        code        => 200,
+        data        => { %$query, body => $vtt },
+    );
+}
 
 sub guest_reprovision_log ($query) {
     if ( my $denied = check_user_is_admin($query) ) { return $denied }

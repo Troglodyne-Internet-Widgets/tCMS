@@ -20,6 +20,14 @@
                 : include "video_sources.tx";
                 Your browser does not support the video tag.
             </video>
+            : if ( $post.transcript_cues ) {
+            <details class="transcript">
+                <summary>Transcript</summary>
+                : for $post.transcript_cues -> $cue {
+                <p><span class="cue-time"><: $cue.at :></span> <: $cue.text :></p>
+                : }
+            </details>
+            : }
         : }
 
         : if ( $post.is_audio ) {
@@ -55,6 +63,12 @@
         : }
         : if ( $post.h264_href ) {
         <input type="hidden" name="h264_href" value="<: $post.h264_href :>" />
+        : }
+        : if ( $post.transcript ) {
+        <input type="hidden" name="transcript" value="<: $post.transcript :>" />
+        : if ( $post.transcript_post ) {
+        <a href="<: $post.transcript_post.local_href :>">Edit the transcript</a><br />
+        : }
         : }
         : }
         : include "preview.tx";

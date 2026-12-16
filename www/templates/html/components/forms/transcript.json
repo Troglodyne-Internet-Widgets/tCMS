@@ -1,0 +1,19 @@
+{
+   "x-tcms-post-type" : {
+      "name" : "transcript",
+      "generated" : false,
+      "description" : "The words of a video, as WebVTT captions.  The video post names it, and shows it as captions and as a transcript below the player.",
+      "enrich" : "Trog::Enrich::Transcript::enrich"
+   },
+   "type" : "object",
+   "properties" : {
+      "vtt" : {
+         "type" : "string",
+         "x-tcms-label" : "Captions (WebVTT)"
+      },
+      "language" : {
+         "type" : "string",
+         "x-tcms-label" : "Language"
+      }
+   }
+}

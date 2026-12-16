@@ -34,6 +34,7 @@ our %renderers = (
     rss   => \&Trog::Renderer::html::render,
     css   => \&Trog::Renderer::css::render,
     email => \&Trog::Renderer::email::render,
+    vtt   => \&Trog::Renderer::text::render,
 );
 
 my sub yeet ( $renderer, $error, %options ) {

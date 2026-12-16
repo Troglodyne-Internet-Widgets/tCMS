@@ -2,7 +2,8 @@
    "x-tcms-post-type" : {
       "name" : "file",
       "generated" : false,
-      "description" : "An uploaded asset.  Renders as an image, audio or video player depending on its content type."
+      "description" : "An uploaded asset.  Renders as an image, audio or video player depending on its content type.",
+      "enrich" : "Trog::Enrich::File::enrich"
    },
    "type" : "object",
    "properties" : {
@@ -21,10 +22,21 @@
       "h264_href" : {
          "type" : "string"
       },
+      "transcript" : {
+         "type" : "relation",
+         "x-tcms-label" : "Transcript",
+         "x-tcms-relation-form" : "transcript.tx"
+      },
       "file" : {
          "type" : "upload",
          "x-tcms-label" : "File",
          "x-tcms-input" : "file"
+      }
+   },
+   "x-tcms-relations" : {
+      "transcript_post" : {
+         "form" : "transcript.tx",
+         "from" : "transcript"
       }
    }
 }
