@@ -97,8 +97,8 @@ Trog::DataModule::get() without the filtering pass: the query does that.
 
 Everything filter() would have grepped for is a WHERE clause, and paginate()'s
 slice is LIMIT/OFFSET, so what comes back out of the database is already the
-answer.  fixup() still runs, as that fills in display fields rather than
-choosing rows.  With C<raw>, it returns what read() gives, with no fixup.
+answer.  C<fixup()> still runs, as that fills in display fields rather than
+choosing rows.  With C<raw>, it returns what read() gives, with no C<fixup()>.
 
 =over 4
 
@@ -108,7 +108,7 @@ choosing rows.  With C<raw>, it returns what read() gives, with no fixup.
 
 Returns a list of HashRef, the posts that match.
 
-Dies when the query fails, or when fixup() dies.
+Dies when the query fails, or when C<fixup()> dies.
 
     my @posts = $data->get( id => $id, acls => ['admin'] );
 
@@ -200,6 +200,16 @@ my sub where ($query) {    ## no critic (ProhibitSingleUseLexicalSubs) -- 77 lin
         my $column = $key eq 'id' ? 'p.uuid' : "p.$key";
         push( @where, "$column = ?" );
         push( @bind,  $query->{$key} );
+        return unless acl_clause( $query, \@where, \@bind );
+        return ( \@where, \@bind );
+    }
+
+    # So are several ids, as filter() answers them.  None is no post at all.
+    if ( ref $query->{ids} eq 'ARRAY' ) {
+        return unless @{ $query->{ids} };
+        my $binds = join( ',', map { '?' } @{ $query->{ids} } );
+        push( @where, "p.uuid IN ($binds)" );
+        push( @bind,  @{ $query->{ids} } );
         return unless acl_clause( $query, \@where, \@bind );
         return ( \@where, \@bind );
     }

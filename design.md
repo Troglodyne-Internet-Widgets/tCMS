@@ -118,7 +118,7 @@ forbid, invalidate cached renders, run work after the response is closed.
     ├──▶ Trog::Data->new(config)       ← the data model: get() the posts
     │      └──▶ Trog::DataSource       ← unless this type's posts are built, not stored
     │
-    ├──▶ enrich_post                   ← resolve declared relations, run enrich subs
+    ├──▶ enrich_posts                  ← resolve declared relations, run enrich subs
     │
     ▼
   Trog::Renderer->render(...)          ← picks a renderer by content type
@@ -451,15 +451,17 @@ Composition: relations and enrichment
 
 Types need to refer to each other -- an invoice has a payee and a payor, which
 are `entities` posts. A type declares that in its sidecar and
-`Trog::Routes::HTML::enrich_post` resolves it at render time:
+`Trog::Routes::HTML::enrich_posts` resolves it at render time:
 
 - an entry naming a `from` field resolves the UUID in that field into the post it
   refers to;
 - an entry without one pulls in *every* post of the target type, which is what an
   editor's picker or a "show me all of these" display wants.
 
-Resolution is memoised per request, or a page of twenty-five invoices rescans
-every entities post twenty-five times.
+The lookups are shared by the whole page. One query fetches every post that a
+`from` field on the page names, and one more fetches each type that an entry
+wants in full. A relation is not a page of results, so the limit of a page does
+not apply to it.
 
 When a type needs something computed rather than merely fetched, it gets an
 enrich sub -- see `Trog::Enrich::Invoice`, which sums a multi-page invoice's line

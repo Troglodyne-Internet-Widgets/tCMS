@@ -153,6 +153,9 @@ subtest 'the two models answer the same questions the same way' => sub {
         [ 'newer than'                     => { limit => 0, acls => ['admin'],             newer   => $corpus[4]{created} } ],
         [ 'a specific version'             => { limit => 0, acls => [qw{admin}],           id      => 'p-public', version => 0 } ],
         [ 'the other version'              => { limit => 0, acls => [qw{admin}],           id      => 'p-public', version => 1 } ],
+        [ 'several ids'                    => { limit => 0, acls => [qw{admin}],           ids     => [qw{p-public p-series p-nonesuch}] } ],
+        [ 'several ids, as a visitor'      => { limit => 0, acls => ['public'],            ids     => [qw{p-public p-private p-acl}] } ],
+        [ 'no ids at all'                  => { limit => 0, acls => [qw{admin}],           ids     => [] } ],
     );
 
     foreach my $case (@queries) {
@@ -161,6 +164,12 @@ subtest 'the two models answer the same questions the same way' => sub {
         my $got  = ids_of( $sqlite->get(%$query) );
         is_deeply( $got, $want, $name ) or diag("flatfile: @$want\nsqlite:   @$got");
     }
+};
+
+subtest 'several ids give the newest version of each, and only those' => sub {
+    my %request = ( limit => 0, acls => ['public'], ids => [qw{p-public p-private p-micro p-nonesuch}] );
+    is_deeply( ids_of( $flat->get(%request) ),   [qw{p-micro@0 p-public@1}], 'the flat file model leaves out the private one and the missing one' );
+    is_deeply( ids_of( $sqlite->get(%request) ), [qw{p-micro@0 p-public@1}], 'and so does SQLite' );
 };
 
 subtest 'both models paginate by offset' => sub {

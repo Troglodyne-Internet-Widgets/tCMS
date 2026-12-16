@@ -44,7 +44,7 @@ sub lang { return 'Perl Regex in Quotemeta' }
 
 =head2 help()
 
-Returns Str, the URL of the documentation of quotemeta.
+Returns Str, the URL of the documentation of C<quotemeta>.
 
     my $help = $data->help();
 
@@ -107,6 +107,13 @@ sub read ( $self, $query = {} ) {
         # is the only way a path that isn't there can reach the loop below.
         my $path = "$datastore/$query->{id}";
         @index = ($path) if -f $path;    ## no critic (ProhibitFiletest_f) -- a missing post is a miss, not an error
+    }
+    elsif ( ref $query->{ids} eq 'ARRAY' ) {
+
+        # The same, for each of several.  These ids come from the fields of posts
+        # rather than from a route, so one that could name a path outside the
+        # datastore names nothing.
+        @index = grep { -f } map { "$datastore/$_" } grep { m{\A[^/\0]+\z} && !m/\A[.][.]?\z/ } @{ $query->{ids} };    ## no critic (ProhibitFiletest_f) -- a missing post is a miss, not an error
     }
     else {
         # Remove tags which we don't care about and sort to keep memoized memory usage down

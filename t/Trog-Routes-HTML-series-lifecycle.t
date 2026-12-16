@@ -1388,6 +1388,31 @@ subtest 'invoice' => sub {
     like( $body, qr{Due:[ ]<span[ ]class="unixtimestamp">\Q$due\E</span>}, 'due date counts from the latest edit, not the first save' );
 };
 
+subtest 'a relation finds its post past the first page of that type' => sub {
+
+    # A page of posts is 25.  These are all newer than the payee, so the payee
+    # is not among the 25 newest entities, and only a lookup by its UUID finds it.
+    foreach my $n ( 1 .. 25 ) {
+        local $main::NOW = time() + 100 + $n;
+        save_post(
+            "newer entity $n",
+            form            => 'entities.tx',
+            title           => "Spec Newer Entity $n",
+            data            => "Newer entity $n",
+            payment_method  => 'none',
+            payment_details => 'none',
+            visibility      => 'public',
+            tags            => ['specentities'],
+            to              => '/specentities',
+        ) or return;
+    }
+
+    my ( $code, $body, $err ) = render( anon( route => '/specinvoice' ), \&Trog::Routes::HTML::series );
+    is( $code, 200, 'the invoice series renders' ) or return diag($err);
+    like( $body, qr/Acme[ ]Payments[ ]LLC/, 'with the payee, which is older than 25 other entities' );
+    like( $body, qr/Wile[ ]E[ ]Coyote/,     'and the payor' );
+};
+
 subtest 'a private post is not served to a visitor who asks for it by id' => sub {
     my $secret = save_post(
         'private post',

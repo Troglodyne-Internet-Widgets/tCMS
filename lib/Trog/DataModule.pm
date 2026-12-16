@@ -160,6 +160,8 @@ Queries the data model.  The keys of %request are these:
 
     id   => Filter down to just the post by ID.  May be subsequently filtered by ACL, resulting in a 404 (which is good, as it does not disclose info).
 
+    ids  => ARRAYREF of IDs.  The newest version of each of those posts that the caller may see, and no other filter.  This is how the posts that relations name are fetched, in one query for a whole page.
+
     version => if id is passed, return the provided post version rather than the most recent one
 
     tags => ARRAYREF of tags, any one of which is required to give a result.  If none are passed, no filtering is performed.
@@ -174,7 +176,7 @@ Queries the data model.  The keys of %request are these:
 
     author => filter by post author
 
-    raw => return every post that read() gives, with no filter, fixup or pagination.
+    raw => return every post that read() gives, with no filter, C<fixup()> or pagination.
 
 If it is more efficient to filter within your data storage engine, you probably should override this method.
 As implemented, this takes the data as a given and filters in post.
@@ -313,7 +315,7 @@ sub searchable_match ( $like, @values ) {
 =head2 filter($query, @filtered)
 
 Apply a get() request's filters to a list of posts: tags, exclude_tags, acls,
-visibility, id, title, aclname, version, older, newer, form, search terms and
+visibility, id, title, C<aclname>, version, older, newer, form, search terms and
 author.  It sets the acls, tags and exclude_tags of $query to an empty
 ArrayRef where they are undef, and strips the non digits from older and newer.
 
@@ -345,6 +347,12 @@ sub filter ( $, $query, @filtered ) {
     foreach my $key (qw{id title aclname}) {
         next unless $query->{$key};
         return filter_acls( $query, dedup_versions( $query->{version}, grep { ( $_->{$key} || '' ) eq $query->{$key} } @filtered ) );
+    }
+
+    # Several ids are answered the same way, with no version: each is the newest.
+    if ( Ref::Util::is_arrayref( $query->{ids} ) ) {
+        my %wanted = map { $_ => 1 } @{ $query->{ids} };
+        return filter_acls( $query, dedup_versions( undef, grep { $wanted{ $_->{id} // '' } } @filtered ) );
     }
 
     @filtered = dedup_versions( undef, @filtered );
@@ -1022,7 +1030,7 @@ sub schema_for ( $form = '' ) {
 
 # A relation is stored as the referenced post's UUID, and resolved into the
 # post itself at render time -- see the x-tcms-relations table a sidecar
-# declares alongside it, and Trog::Routes::HTML::enrich_post.  The pseudo-type
+# declares alongside it, and Trog::Routes::HTML::enrich_posts.  The pseudo-type
 # exists so a sidecar can say what a field *means* rather than just that it
 # happens to be a string.
 

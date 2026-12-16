@@ -37,7 +37,7 @@ sub enriched ($sub) {
     $enrich   = $sub;
     @warnings = ();
     my $post = { form => 'fake.tx' };
-    Trog::Routes::HTML::enrich_post( $post, {} );
+    Trog::Routes::HTML::enrich_posts( [$post], {} );
     return $post;
 }
 
