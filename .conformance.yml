@@ -74,3 +74,7 @@ checks:
       # 0.007 counts a call to a method of the same name, as a delegation or a
       # call through SUPER makes, as a use; an older one reports its sub unused.
       Perl::Critic::Policy::ProhibitUnusedDefinitions: '0.007'
+  GitHooks:
+    # git-hooks/pre-commit differs from its template on purpose, so an update
+    # of the flavor must not replace it.
+    replace: false
